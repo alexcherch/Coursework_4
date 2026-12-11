@@ -149,6 +149,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.template
 .envrc
 .venv
 env/
@@ -156,6 +158,9 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+
+# Collected static files
+staticfiles/
 
 # Spyder project settings
 .spyderproject

@@ -61,6 +61,32 @@ python manage.py migrate
 python manage.py createsuperuser
 ```
 
+## Быстрый запуск через Docker
+
+Вся инфраструктура описана в `docker-compose.yml`: PostgreSQL, Redis, Django
+(Gunicorn), Celery Worker, Celery Beat и Nginx. Нужен только Docker с плагином
+Compose — Python и базы локально не требуются.
+
+```bash
+cp .env.template .env
+# при необходимости отредактируй .env
+docker compose up --build
+```
+
+Сервис будет доступен на <http://localhost:8080>, Swagger —
+<http://localhost:8080/api/docs/>, health-check — <http://localhost:8080/health/>.
+Миграции и сборка статики выполняются автоматически при старте контейнера `web`.
+
+Полезные команды:
+
+```bash
+docker compose logs -f web          # логи Django
+docker compose exec web python manage.py createsuperuser
+docker compose exec web python manage.py shell
+docker compose down                 # остановить
+docker compose down -v              # остановить и удалить данные БД/Redis
+```
+
 ## Переменные окружения
 
 | Переменная | Назначение |
@@ -68,11 +94,13 @@ python manage.py createsuperuser
 | `SECRET_KEY` | секретный ключ Django (обязателен) |
 | `DEBUG` | режим отладки (`True`/`False`) |
 | `ALLOWED_HOSTS` | список хостов через запятую |
+| `CSRF_TRUSTED_ORIGINS` | доверенные origin для CSRF (`http://153.51.162.200`) |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | подключение к PostgreSQL |
 | `CELERY_BROKER_URL` | брокер Celery (Redis, например `redis://localhost:6379/0`) |
 | `CELERY_RESULT_BACKEND` | backend результатов (`redis://localhost:6379/1`) |
 | `TELEGRAM_BOT_TOKEN` | токен бота от @BotFather |
 | `CORS_ALLOWED_ORIGINS` | origins фронтенда через запятую |
+| `GUNICORN_WORKERS` | число процессов Gunicorn (для VPS с 2 ГБ RAM — 2) |
 
 Шаблон со всеми переменными — `.env.template`.
 
@@ -170,6 +198,80 @@ ruff check .
 ```
 
 Настройки линтера — в `pyproject.toml` (PEP 8).
+
+## CI/CD
+
+В репозитории два workflow GitHub Actions:
+
+| Workflow | Триггер | Шаги |
+|---|---|---|
+| `CI` (`.github/workflows/ci.yml`) | pull request в `main`/`develop`, push в feature-ветки | тесты и покрытие → ruff и `manage.py check` → сборка образа (без push) |
+| `CD` (`.github/workflows/cd.yml`) | push в `main`/`develop`, ручной запуск | тесты и покрытие → ruff → сборка и push образа в GHCR → деплой на VPS |
+
+Тесты запускаются на PostgreSQL 16 и Redis 7 (service-контейнеры). Образ
+публикуется в `ghcr.io/alexcherch/coursework_4` с тегами `latest` и SHA коммита.
+
+Для деплоя в настройках репозитория (Settings → Secrets and variables → Actions)
+должны быть заданы секреты:
+
+| Секрет | Назначение |
+|---|---|
+| `SSH_HOST` | IP или домен сервера |
+| `SSH_USER` | пользователь SSH |
+| `SSH_PORT` | порт SSH (обычно `22`) |
+| `SSH_PRIVATE_KEY` | приватный ключ деплоя (целиком, с BEGIN/END) |
+| `PROD_ENV_FILE` | полное содержимое production `.env` |
+| `GHCR_TOKEN` | personal access token с правом `read:packages` для скачивания образа на сервере |
+
+Публичный ключ деплоя добавляется в `~/.ssh/authorized_keys` пользователя на
+сервере. Приватные ключи и пароли в репозиторий не коммитятся.
+
+## Деплой на сервер
+
+На сервере достаточно Docker и плагина Compose. Каталог приложения —
+`/opt/coursework4`; CD сам копирует туда `docker-compose.prod.yml`,
+`deploy/nginx.conf` и `.env`.
+
+Production `.env` (`PROD_ENV_FILE`) должен содержать как минимум:
+
+```dotenv
+SECRET_KEY=<длинный случайный ключ>
+DEBUG=False
+ALLOWED_HOSTS=153.51.162.200
+CSRF_TRUSTED_ORIGINS=http://153.51.162.200
+
+DB_NAME=coursework4
+DB_USER=coursework4
+DB_PASSWORD=<пароль БД>
+DB_HOST=db
+DB_PORT=5432
+
+CELERY_BROKER_URL=redis://redis:6379/0
+CELERY_RESULT_BACKEND=redis://redis:6379/1
+TELEGRAM_BOT_TOKEN=<токен бота>
+CORS_ALLOWED_ORIGINS=
+GUNICORN_WORKERS=2
+```
+
+После каждого деплоя CD применяет миграции, перезапускает стек и проверяет
+`/health/` и `/api/docs/`. Приложение доступно по адресу
+<http://153.51.162.200>. Nginx слушает порт 80 и проксирует запросы в Gunicorn.
+
+Ручной перезапуск на сервере:
+
+```bash
+cd /opt/coursework4
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f web
+docker compose -f docker-compose.prod.yml up -d --remove-orphans
+```
+
+Откат на предыдущий образ:
+
+```bash
+cd /opt/coursework4
+IMAGE_TAG=<предыдущий SHA> docker compose -f docker-compose.prod.yml up -d --remove-orphans
+```
 
 ## Пример запроса
 

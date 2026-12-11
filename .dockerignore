@@ -1,0 +1,29 @@
+# Git и локальные настройки
+.git
+.gitignore
+.idea
+
+# Виртуальные окружения и кэши
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+
+# Тесты и покрытие
+.coverage
+.coverage.*
+htmlcov
+coverage.xml
+
+# Секреты и локальное окружение
+.env
+.env.*
+!.env.template
+
+# Локальные артефакты
+db.sqlite3
+celerybeat-schedule
+celerybeat.pid
+staticfiles
