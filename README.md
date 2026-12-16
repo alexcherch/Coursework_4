@@ -211,20 +211,58 @@ ruff check .
 Тесты запускаются на PostgreSQL 16 и Redis 7 (service-контейнеры). Образ
 публикуется в `ghcr.io/alexcherch/coursework_4` с тегами `latest` и SHA коммита.
 
+Порядок работы: изменения разрабатываются в feature-ветке, CI проверяет её при
+push и в pull request в `develop`. После merge в `develop` (или `main`) CD
+собирает образ, публикует его в GHCR и автоматически деплоит проект на сервер.
+
 Для деплоя в настройках репозитория (Settings → Secrets and variables → Actions)
 должны быть заданы секреты:
 
 | Секрет | Назначение |
 |---|---|
-| `SSH_HOST` | IP или домен сервера |
-| `SSH_USER` | пользователь SSH |
+| `SSH_HOST` | IP или домен сервера (`153.51.162.200`) |
+| `SSH_USER` | пользователь SSH (`cherch37`) |
 | `SSH_PORT` | порт SSH (обычно `22`) |
 | `SSH_PRIVATE_KEY` | приватный ключ деплоя (целиком, с BEGIN/END) |
 | `PROD_ENV_FILE` | полное содержимое production `.env` |
-| `GHCR_TOKEN` | personal access token с правом `read:packages` для скачивания образа на сервере |
+| `GHCR_TOKEN` | GitHub PAT со scope `read:packages` для скачивания образа на сервере |
 
 Публичный ключ деплоя добавляется в `~/.ssh/authorized_keys` пользователя на
 сервере. Приватные ключи и пароли в репозиторий не коммитятся.
+
+## Подготовка сервера
+
+Сервер с Ubuntu/Debian, на котором деплой выполняется впервые:
+
+```bash
+# 1. Установить Docker и плагин Compose
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker "$USER"
+# перелогиниться, чтобы применилась группа docker
+docker --version && docker compose version
+
+# 2. Открыть SSH и HTTP (443 — на случай перехода на HTTPS)
+sudo ufw allow 22/tcp
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+
+# 3. Создать каталог приложения
+sudo mkdir -p /opt/coursework4/deploy
+sudo chown -R "$USER":"$USER" /opt/coursework4
+```
+
+Доступ GitHub Actions по SSH:
+
+```bash
+# локально: добавить публичный ключ деплоя на сервер
+ssh-copy-id -i ~/.ssh/coursework4_deploy.pub cherch37@153.51.162.200
+
+# проверить вход
+ssh -i ~/.ssh/coursework4_deploy cherch37@153.51.162.200 'docker ps'
+```
+
+Приватный ключ `~/.ssh/coursework4_deploy` целиком копируется в секрет
+`SSH_PRIVATE_KEY`, пароль в чат и репозиторий не добавляется.
 
 ## Деплой на сервер
 
@@ -256,6 +294,17 @@ GUNICORN_WORKERS=2
 После каждого деплоя CD применяет миграции, перезапускает стек и проверяет
 `/health/` и `/api/docs/`. Приложение доступно по адресу
 <http://153.51.162.200>. Nginx слушает порт 80 и проксирует запросы в Gunicorn.
+
+Проверка после деплоя:
+
+```bash
+curl -fsS http://153.51.162.200/health/          # {"status": "ok"}
+curl -I http://153.51.162.200/api/docs/          # HTTP/1.1 200 OK
+curl -I http://153.51.162.200/static/admin/css/base.css
+# на сервере: все 6 сервисов должны быть Up/healthy
+ssh -i ~/.ssh/coursework4_deploy cherch37@153.51.162.200 \
+  'cd /opt/coursework4 && docker compose -f docker-compose.prod.yml ps'
+```
 
 Ручной перезапуск на сервере:
 
