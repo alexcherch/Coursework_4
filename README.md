@@ -275,7 +275,8 @@ Production `.env` (`PROD_ENV_FILE`) должен содержать как ми�
 ```dotenv
 SECRET_KEY=<длинный случайный ключ>
 DEBUG=False
-ALLOWED_HOSTS=153.51.162.200
+# 127.0.0.1 нужен для healthcheck внутри контейнера
+ALLOWED_HOSTS=153.51.162.200,127.0.0.1
 CSRF_TRUSTED_ORIGINS=http://153.51.162.200
 
 DB_NAME=coursework4
